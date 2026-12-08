@@ -1,0 +1,15 @@
+name: sis-fe-uat
+
+services:
+  sis-fe:
+    container_name: sis-fe
+    image: sis-uat-fe:latest
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: https://sis-be.edu-nexus.org
+        VITE_TIMEZONE: Asia/Manila
+    ports:
+      - "127.0.0.1:8094:80"
+    restart: unless-stopped

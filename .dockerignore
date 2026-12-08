@@ -1,0 +1,13 @@
+.git
+.github
+node_modules
+dist
+coverage
+.env
+.env.*
+!.env.example
+*.log
+Dockerfile
+compose.production.yml
+Jenkinsfile.uat
+README.md

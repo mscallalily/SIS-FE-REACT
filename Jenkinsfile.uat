@@ -1,0 +1,111 @@
+pipeline {
+    agent any
+
+    options {
+        timestamps()
+        disableConcurrentBuilds()
+        skipDefaultCheckout(true)
+    }
+
+    environment {
+        COMPOSE_FILE = 'compose.production.yml'
+    }
+
+    stages {
+        stage('Checkout') {
+            steps {
+                checkout scm
+            }
+        }
+
+        stage('Validate Docker Compose') {
+            steps {
+                sh '''
+                    set -eu
+                    docker compose -f "$COMPOSE_FILE" config --quiet
+                    echo "SIS Frontend Compose validated."
+                '''
+            }
+        }
+
+        stage('Build Frontend') {
+            steps {
+                sh '''
+                    set -eu
+                    docker compose -f "$COMPOSE_FILE" build sis-fe
+                '''
+            }
+        }
+
+        stage('Deploy Frontend') {
+            steps {
+                sh '''
+                    set -eu
+                    docker compose -f "$COMPOSE_FILE" up -d --no-deps --force-recreate sis-fe
+                '''
+            }
+        }
+
+        stage('Wait for Healthy Container') {
+            steps {
+                sh '''
+                    set -eu
+
+                    attempt=1
+                    while [ "$attempt" -le 30 ]; do
+                        status=$(docker inspect \
+                            --format '{{.State.Health.Status}}' sis-fe)
+
+                        echo "Attempt $attempt/30: $status"
+
+                        if [ "$status" = "healthy" ]; then
+                            exit 0
+                        fi
+
+                        if [ "$status" = "unhealthy" ]; then
+                            docker logs --tail 50 sis-fe
+                        fi
+
+                        attempt=$((attempt + 1))
+                        sleep 3
+                    done
+
+                    echo "SIS Frontend failed health verification."
+                    exit 1
+                '''
+            }
+        }
+
+        stage('Local Health Check') {
+            steps {
+                sh '''
+                    set -eu
+
+                    curl --fail --silent --show-error \
+                        http://127.0.0.1:8094/health
+
+                    curl --fail --silent --show-error \
+                        --output /dev/null \
+                        http://127.0.0.1:8094/login
+
+                    echo "SIS Frontend health and SPA routing checks passed."
+                '''
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'SIS Frontend UAT deployment successful.'
+        }
+
+        failure {
+            echo 'SIS Frontend UAT deployment failed.'
+
+            sh '''
+                docker ps --filter name=sis-fe
+                docker logs --tail 80 sis-fe || true
+            '''
+        }
+    }
+}
